@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Photo Booth LDR — Live Studio</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #2a1830 0%, #0d0c13 55%, #07070a 100%);
+      color: #f4f2f7;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .glass {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 22px;
+      padding: 16px;
+    }
+    .header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+    .title { margin: 0; font-size: 24px; font-weight: 800; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .grid-main { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 900px) { .grid-main { grid-template-columns: 1fr; } }
+    .cams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; position: relative; }
+    .cam-box {
+      position: relative; aspect-ratio: 4 / 3; background: #09090d;
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+    }
+    video, .cam-box img { width: 100%; height: 100%; object-fit: cover; }
+    .mirror { transform: scaleX(-1); }
+    .tag {
+      position: absolute; left: 8px; bottom: 8px; font-size: 11px;
+      background: rgba(0,0,0,0.65); padding: 3px 9px; border-radius: 999px;
+    }
+    button, input, select {
+      border-radius: 12px; border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(0,0,0,0.38); color: #fff; padding: 9px 12px; font-size: 13px;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button:hover { background: rgba(255,255,255,0.16); }
+    .btn-rose { background: #e11d48; border-color: #fb7185; }
+    .btn-green { background: #10b981; color: #07130e; border-color: #34d399; font-weight: 800; }
+    .btn-grad { background: linear-gradient(90deg,#e11d48,#c026d3); border: none; font-weight: 800; }
+    .btn-light { background: #fff; color: #111; font-weight: 800; width: 100%; }
+    .active-pill { border-color: #fb7185 !important; background: rgba(244,63,94,0.22) !important; color: #fecdd3 !important; }
+    .filter-normal { filter: none; }
+    .filter-bw { filter: grayscale(100%) contrast(1.12); }
+    .filter-vintage { filter: sepia(0.45) contrast(1.06) brightness(0.95) saturate(1.2); }
+    .filter-soft { filter: brightness(1.07) contrast(0.92) saturate(1.08); }
+    .countdown {
+      position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,0.65);
+      display: none; flex-direction: column; align-items: center; justify-content: center; border-radius: 14px;
+    }
+    .countdown.show { display: flex; }
+    .countdown span:first-child { font-size: 64px; font-weight: 900; }
+    #flash {
+      position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 9999;
+      transition: opacity 0.14s ease-out;
+    }
+    #flash.on { opacity: 0.92; transition: none; }
+    canvas { max-width: 100%; height: auto; border-radius: 10px; background: #0b0b10; display: block; margin: 0 auto; }
+    pre { margin: 0; background: rgba(0,0,0,0.45); padding: 10px; border-radius: 12px; font-size: 11px; height: 104px; overflow: auto; }
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .sub-label { font-size: 12px; color: #a1a1aa; margin-bottom: 6px; display: block; }
+  </style>
+</head>
+<body>
+  <div id="flash"></div>
+  <div class="wrap">
+    <header class="glass header">
+      <div>
+        <div style="font-size:12px;color:#fda4af;">● Supabase Broadcast Live Studio</div>
+        <h1 class="title">Photo Booth LDR</h1>
+      </div>
+      <div class="row">
+        <span id="status" style="font-size:12px;color:#fcd34d;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,0.35);">Belum connect</span>
+        <input id="roomInput" value="LDR123" maxlength="8" style="width:96px;font-family:monospace;text-transform:uppercase;" />
+        <button id="btnConnect" class="btn-rose">Connect</button>
+        <button id="btnCopyLink">Salin Link</button>
+      </div>
+    </header>
+
+    <div class="grid-main">
+      <div class="stack">
+        <section class="glass stack">
+          <div class="header">
+            <strong>Live Booth View</strong>
+            <div class="row">
+              <button id="btnLive" class="btn-green">Mulai Live</button>
+              <button id="btnFlip">🔄 Flip</button>
+              <button id="btnMirror">🪞 Mirror: ON</button>
+              <button id="btnSound">🔊 Shutter: ON</button>
+            </div>
+          </div>
+
+          <div class="cams">
+            <div id="countdownBox" class="countdown">
+              <span id="countdownNum">3</span>
+              <span id="countdownSlot" style="font-size:12px;color:#fda4af;">Pose 1</span>
+            </div>
+            <div class="cam-box">
+              <video id="localVideo" autoplay playsinline muted class="mirror filter-normal"></video>
+              <span class="tag">Kamu</span>
+            </div>
+            <div class="cam-box">
+              <img id="remoteLive" alt="Live pasangan" style="display:none;" />
+              <div id="remoteIdle" style="text-align:center;font-size:12px;color:#a1a1aa;padding:10px;">💌<br/>Menunggu live pasangan...</div>
+              <span class="tag">Pasangan</span>
+            </div>
+          </div>
+
+          <div class="row" style="display:grid;grid-template-columns:repeat(3,1fr);">
+            <button id="btnSnapOne">📸 Jepret Masuk Strip</button>
+            <button id="btnBoothSession" class="btn-grad">🎬 Sesi Booth (3-2-1)</button>
+            <button id="btnClear">🗑️ Reset Strip</button>
+          </div>
+        </section>
+
+        <section class="glass stack">
+          <strong>Pilihan Photo Booth</strong>
+          <div class="cams">
+            <div>
+              <span class="sub-label">Layout Strip</span>
+              <div class="row" id="layoutGroup">
+                <button data-cut="2" class="cut-btn">2-Cut</button>
+                <button data-cut="3" class="cut-btn active-pill">3-Cut</button>
+                <button data-cut="4" class="cut-btn">4-Cut</button>
+              </div>
+            </div>
+            <div>
+              <span class="sub-label">Interval Live Frame</span>
+              <select id="fpsSelect" style="width:100%;">
+                <option value="220" selected>220 ms (~4.5 fps)</option>
+                <option value="350">350 ms (~2.8 fps)</option>
+                <option value="160">160 ms (~6 fps)</option>
+              </select>
